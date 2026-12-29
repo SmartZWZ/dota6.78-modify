@@ -378,6 +378,10 @@ test("每个主动都能装到新装备上，未改动的文件逐字节不变�
     const n = r.items.find((i) => i.name === "主动" + id), slk = r.out.view.slk.itemdata;
     expect(slk.get(donor, "abilList").split(",")).toContain(id);
     expect([n.build.active, slk.get(n.id, "usable"), slk.get(n.id, "cooldownID")]).toEqual([id, "1", slk.get(donor, "cooldownID")]);
+    // Anything but a literal here is an undefined variable, and the game then refuses to run the whole script.
+    const ev = r.script[n.regs[0].lines.EV];
+    expect(ev).toMatch(/^set EV\[JV\]=(\d+|'.')$/);
+    expect(ev).toBe(base.view.script[item(donor).regs[0].lines.EV]);
   }
   const m = openMpq(r.bytes), names = decode(await m.read("war3map.wts")).length;
   expect(names).toBeGreaterThan(0);

@@ -75,7 +75,8 @@ function parseRegistrations(script) {
     else if (line === "endfunction") cur = null;
     else {
       const m = line.match(/^set (AU|BU|CU|LU|DV|EV|FV)\[JV\]=(.*)$/);
-      if (m) { cur[m[1]] = m[2].replace(/^'|'$/g, ""); cur.lines[m[1]] = i; }
+      // EV is a number that gets copied into new code; the original writes one as the character literal 'd' (100).
+      if (m) { cur[m[1]] = m[1] === "EV" ? m[2] : m[2].replace(/^'|'$/g, ""); cur.lines[m[1]] = i; }
       else if ((cur.var ??= line.match(/^set (\w+)=JV$/)?.[1])) cur = null;
     }
   });
