@@ -1,4 +1,4 @@
-import { emptyWorkspace, emptyBuild, readPassive, passiveDef, describe, shopText, newShop, DEFAULT_ICON } from "../public/core/model.js";
+import { emptyWorkspace, emptyBuild, readPassive, passiveDef, describe, shopText, newShop, fountainSpots, DEFAULT_ICON } from "../public/core/model.js";
 import { STATS, ORBS, PASSIVES, UPGRADE_FIELDS, SHOP_SLOTS } from "../public/core/catalog.js";
 import { CHARGE_FIELDS } from "../public/core/charges.js";
 import { NAME_FIELDS } from "../public/core/names.js";
@@ -72,12 +72,12 @@ export function completeWorkspace({ t, items, icons, models }, input) {
   if (array("shops", shops)) shops.forEach((s, i) => {
     const who = `shops[${i}]`;
     if (!object(who, s, ["key", "name", "model", "scale", "spots"])) return;
-    const fallback = newShop(i, "shop" + (i + 1)), out = { ...fallback, ...s };
+    const fallback = newShop(i, "shop" + (i + 1)), out = { ...fallback, spots: fountainSpots(i), ...s };
     unique(who, out.key, keys);
     strings(who, out, ["name", "model"]);
     if (out.model !== fallback.model && !models.some((m) => m.file === out.model)) bad(who, "没有这个模型 " + out.model);
     if (typeof out.scale !== "number") bad(who, "scale 要是数字");
-    if (!Array.isArray(out.spots) || out.spots.length !== 2 || !out.spots.every((p) => Array.isArray(p) && p.length === 2)) { bad(who, "spots 要是两组坐标 [[x,y],[x,y]]"); out.spots = fallback.spots; }
+    if (!Array.isArray(out.spots) || !out.spots.every((p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite))) { bad(who, "spots 要是坐标数组，如 [[x,y],[x,y]]"); out.spots = []; }
     ws.shops.push(out);
   });
 
@@ -105,7 +105,7 @@ export function completeWorkspace({ t, items, icons, models }, input) {
         let k = ws.shops.length + 1;
         while (keys.has("shop" + k)) k++;
         keys.add("shop" + k);
-        ws.shops.push((shop = newShop(ws.shops.length, "shop" + k)));
+        ws.shops.push((shop = { ...newShop(ws.shops.length, "shop" + k), spots: fountainSpots(ws.shops.length) }));
       }
       n.shop = shop.key;
     }

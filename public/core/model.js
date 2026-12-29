@@ -1,11 +1,12 @@
 import { openMpq } from "./mpq.js";
 import { Slk, Txt, decode, encode } from "./tables.js";
 import { recipeBook, RECIPE_SLOTS, RECIPE_RESULT } from "./recipes.js";
+import { inBounds } from "./ground.js";
 import { MAP_FILES, readNames, checkNames, writeNames, writeListName } from "./names.js";
 import { CHARGE_ACTIVE, readCharges, checkCharge, writeCharges, heroStats, dropHeroStats } from "./charges.js";
 import {
   STATS, STAT_TEMPLATE, CONTAINABLE, CONTAINER_TEMPLATE, SCRIPTED_CONTAINERS, PASSIVE_CODES, ORBS, PASSIVES, ACTIVES,
-  MAX_ABILITIES, SHOP_SLOTS, SHOP_SPOTS, UNIT_GROUPS, UNIT_FIELDS, DAMAGE_PAIRS, UPGRADE_FIELDS, ATTACK_TYPES, ARMOR_TYPES,
+  MAX_ABILITIES, SHOP_SLOTS, SHOP_SPOTS, MAX_SPOTS, UNIT_GROUPS, UNIT_FIELDS, DAMAGE_PAIRS, UPGRADE_FIELDS, ATTACK_TYPES, ARMOR_TYPES,
 } from "./catalog.js";
 
 const SLKS = ["itemdata", "abilitydata", "unitdata", "unitbalance", "unitui", "unitweapons", "unitabilities", "upgradedata"];
@@ -150,13 +151,13 @@ export function readItems(t) {
 }
 
 export function readShops(t) {
-  const out = [], created = new Set();
-  for (const l of t.script) for (const m of l.matchAll(/CreateUnit\(p,'(\w{4})',-?\d/g)) created.add(m[1]);
-  for (const id of created) {
+  const out = [], created = new Map();
+  for (const l of t.script) for (const [, id, x, y] of l.matchAll(/CreateUnit\(p,'(\w{4})',(-?[\d.]+),(-?[\d.]+)/g)) created.set(id, [...(created.get(id) ?? []), [+x, +y]]);
+  for (const [id, spots] of created) {
     const sells = list(t.unitText("func", id, "Sellunits"));
     if (!sells.length || !t.slk.unitabilities.get(id, "abilList")?.includes("Apit")) continue;
     out.push({
-      id, name: t.unitText("strings", id, "Name").split("|n")[0], model: t.slk.unitui.get(id, "file"), scale: +t.slk.unitui.get(id, "modelScale"),
+      id, name: t.unitText("strings", id, "Name").split("|n")[0], model: t.slk.unitui.get(id, "file"), scale: +t.slk.unitui.get(id, "modelScale"), spots,
       sells: sells.map((u) => ({
         id: u, name: t.unitText("strings", u, "Name").split("|n")[0], icon: t.unitText("func", u, "Art"),
         price: +(t.slk.unitbalance.get(u, "goldcost") ?? 0), pos: t.unitText("func", u, "Buttonpos"),
@@ -239,10 +240,8 @@ export function shopText(it, desc) {
 }
 
 export const DEFAULT_ICON = "ReplaceableTextures\\CommandButtons\\BTNINV_Weapon_Crossbow_10.blp";
-export function newShop(n, key) {
-  const spots = SHOP_SPOTS[n] ?? SHOP_SPOTS[1].map(([x, y]) => [x + 256 * (n - 1), y]);
-  return { key, name: n ? "自定义商店 " + (n + 1) : "自定义商店", model: "buildings\\other\\Merchant\\Merchant", scale: 0.65, spots: structuredClone(spots) };
-}
+export const newShop = (n, key) => ({ key, name: n ? "自定义商店 " + (n + 1) : "自定义商店", model: "buildings\\other\\Merchant\\Merchant", scale: 0.65, spots: [] });
+export const fountainSpots = (n) => structuredClone(SHOP_SPOTS[n] ?? SHOP_SPOTS[1].map(([x, y]) => [x + 256 * (n - 1), y]));
 
 // weapsOn is a bit mask: towers attack with weapon 2 only, Roshan has a second weapon against air.
 const weaponSlots = (t, id) => { const on = +t.slk.unitweapons.get(id, "weapsOn"); return [1, 2].filter((n) => on & n); };
@@ -332,7 +331,10 @@ export function checkWorkspace(base, ws, items, shops) {
     if ((fill.get(s.key) ?? 0) > SHOP_SLOTS) out.push(`${s.name}：超过 ${SHOP_SLOTS} 格`);
     if (!s.model) out.push(`${s.name}：没有选择模型`);
     if (!(s.scale > 0 && s.scale <= 10)) out.push(`${s.name}：缩放要在 0 到 10 之间`);
-    if (!s.spots.flat().every((v) => Number.isFinite(v) && Math.abs(v) <= 8000)) out.push(`${s.name}：坐标超出地图范围`);
+    // Empty shops are left out of the map, so they may stay unplaced.
+    if (!s.spots.length && fill.get(s.key)) out.push(`${s.name}：还没有在小地图上选位置`);
+    if (s.spots.length > MAX_SPOTS) out.push(`${s.name}：最多 ${MAX_SPOTS} 个位置`);
+    if (!s.spots.every(inBounds)) out.push(`${s.name}：坐标超出地图范围`);
   }
   const units = readUnits(t);
   for (const id of Object.keys(ws.units)) if (!units.some((u) => u.id === id)) out.push("不支持修改单位 " + id);

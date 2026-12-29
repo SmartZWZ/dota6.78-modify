@@ -99,6 +99,8 @@ export const PART_LOCKED_OK = new Set(["I0GC", "I067", "I0HR", "I0N3", "I0PB"]);
 // Placeholder, broken, courier-only and drop-on-death items.
 export const PART_EXCLUDED = new Set(["I0FG", "I0OI", "I00N", "I00R", "I0LF", "I0A1", "I0LJ"]);
 
+export const MAX_SPOTS = 8;
+// Free ground next to both fountains, for API requests that do not place their shops.
 export const SHOP_SPOTS = [
   [[-7168, -7360], [6784, 6656]],
   [[-6912, -7360], [6528, 6656]],

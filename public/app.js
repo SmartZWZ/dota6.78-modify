@@ -4,9 +4,10 @@ import {
 } from "./core/model.js";
 import { recipeBook, partChoices, RECIPE_SLOTS } from "./core/recipes.js";
 import { NAME_FIELDS, checkName, measure } from "./core/names.js";
+import { readGround, toPicture, fromPicture, inBounds } from "./core/ground.js";
 import { CHARGE_FIELDS, CHARGE_ACTIVE, defaultCharge } from "./core/charges.js";
 import {
-  STATS, ORBS, PASSIVES, ACTIVES, SHOP_SLOTS, SIZE_LIMIT, MAX_ABILITIES, UNIT_GROUPS, UNIT_FIELDS, UPGRADE_FIELDS, ATTACK_TYPES, ARMOR_TYPES,
+  STATS, ORBS, PASSIVES, ACTIVES, SHOP_SLOTS, MAX_SPOTS, SIZE_LIMIT, MAX_ABILITIES, UNIT_GROUPS, UNIT_FIELDS, UPGRADE_FIELDS, ATTACK_TYPES, ARMOR_TYPES,
 } from "./core/catalog.js";
 
 const KEY = "dota-map-editor";
@@ -16,7 +17,7 @@ const copy = (v) => structuredClone(v);
 const bare = (s) => s.replace(/\|c[0-9a-f]{8}|\|r/gi, "");
 const newKey = () => Math.random().toString(36).slice(2, 10);
 
-let base, t, items, shops, units, models, icons, iconMap, atlas, ws, view = { tab: "items", id: null, unit: null }, query = "";
+let base, t, items, shops, units, models, ground, icons, iconMap, atlas, ws, view = { tab: "items", id: null, unit: null }, query = "";
 
 function h(tag, props, ...kids) {
   const el = document.createElement(tag);
@@ -42,8 +43,8 @@ const status = (s) => { $("#status").textContent = s; };
 function commit() {
   try { localStorage.setItem(KEY, JSON.stringify(ws)); } catch { status("浏览器无法保存工作区，请用“存为文件”"); return; }
   const n = Object.keys(ws.items).length, m = units.filter((u) => ws.units[u.id] || ws.upgrades[u.upgrade]).length;
-  const named = Object.keys(ws.names).length > 0;
-  status(n + m + ws.newItems.length || named ? `已修改 ${named ? "地图名、" : ""}${n} 件装备、${m} 个单位，新增 ${ws.newItems.length} 件装备` : "还没有修改");
+  const named = Object.keys(ws.names).length > 0, shopCount = ws.shops.length;
+  status(n + m + ws.newItems.length + shopCount || named ? `已修改 ${named ? "地图名、" : ""}${n} 件装备、${m} 个单位，新增 ${ws.newItems.length} 件装备${shopCount ? `、${shopCount} 个商店` : ""}` : "还没有修改");
 }
 
 // One record per item on screen: current values plus how to store them back.
@@ -72,7 +73,7 @@ function render() {
   $("#main").replaceChildren(
     h("aside", null, h("div", { class: "tools" },
       h("input", { type: "search", placeholder: "搜索装备", "aria-label": "搜索装备", value: query, oninput: (e) => { query = e.target.value; renderList(list); } }),
-      h("button", { onclick: addItem }, "新增装备")), list),
+      h("button", { onclick: () => addItem() }, "新增装备")), list),
     pane);
   renderList(list);
   renderEditor(pane);
@@ -98,21 +99,20 @@ function renderList(list) {
 }
 const refreshList = () => { const l = $(".list"); if (l) { const y = l.scrollTop; renderList(l); l.scrollTop = y; } };
 
-function addItem() {
-  if (!ws.shops.length) addShop();
-  const key = newKey(), used = (k) => ws.newItems.filter((n) => n.shop === k).length;
-  const shop = ws.shops.find((s) => used(s.key) < SHOP_SLOTS) ?? addShop();
-  const n = { key, name: "新装备", en: "", icon: DEFAULT_ICON, price: 1000, build: emptyBuild(), shop: shop.key, desc: "", auto: true };
+const stocked = (key) => ws.newItems.filter((n) => n.shop === key).length;
+const hasShop = (key) => ws.shops.some((s) => s.key === key) || shops.some((s) => s.id === key);
+function addItem(shop = ws.shops.find((s) => stocked(s.key) < SHOP_SLOTS)?.key ?? "") {
+  const key = newKey();
+  const n = { key, name: "新装备", en: "", icon: DEFAULT_ICON, price: 1000, build: emptyBuild(), shop, desc: "", auto: true };
   ws.newItems.push(n);
   commit();
   view = { ...view, tab: "items", id: key };
   render();
 }
 function addShop() {
-  const s = newShop(ws.shops.length, newKey());
-  ws.shops.push(s);
+  ws.shops.push(newShop(ws.shops.length, newKey()));
   commit();
-  return s;
+  render();
 }
 
 function number(label, value, set, { unit, step = "any", min, changed } = {}) {
@@ -135,7 +135,8 @@ function renderEditor(pane) {
     const used = layout(t, b), max = it?.slots ?? MAX_ABILITIES;
     slots.textContent = `技能位 ${used.slots}/${max}${used.pack ? "，属性已合并进一个技能位" : ""}`;
     const made = fresh ? book.check(fresh) : { errors: [], warnings: [] }, cost = fresh ? book.total(fresh) || 0 : v.price ?? 0;
-    errors.replaceChildren(...[...checkBuild(t, b, { slots: max, original: it?.build }), ...made.errors].map((e) => h("li", null, e)));
+    const unsold = fresh && !hasShop(fresh.shop) ? ["还没有选择出售商店"] : [];
+    errors.replaceChildren(...[...checkBuild(t, b, { slots: max, original: it?.build }), ...made.errors, ...unsold].map((e) => h("li", null, e)));
     warnings.replaceChildren(...made.warnings.map((e) => h("li", null, e)));
     sum.textContent = cost;
     tooltip.replaceChildren(h("div", null, colored(v.name + (v.en ? "|n" + v.en : ""))), h("div", { class: "gold" }, `${cost} 金币`), h("div", null, colored(v.desc + (fresh?.recipe ? book.needs(fresh, true) : ""))));
@@ -209,9 +210,11 @@ function renderEditor(pane) {
     h("section", { class: "grid" }, text("名称", "name"), text("英文名", "en"),
       fresh?.recipe ? h("label", null, "总价（配件加卷轴）", sum)
         : number(it && !it.units.length ? "总价值（决定出售价）" : "价格", v.price, (x) => { v.price = x ?? 0; touch(); }, { step: 1, min: 0 }),
-      fresh && h("label", null, "出售商店", h("select", { onchange: (e) => { fresh.shop = e.target.value; touch(); } },
+      fresh && h("label", null, "出售商店", h("select", { onchange: (e) => { fresh.shop = e.target.value; again(); } },
+        !hasShop(fresh.shop) && option(fresh.shop, "请选择…", fresh.shop),
         ws.shops.map((s) => option(s.key, s.name, fresh.shop)),
-        shops.filter((s) => s.sells.length < SHOP_SLOTS).map((s) => option(s.id, `${s.name}（剩 ${SHOP_SLOTS - s.sells.length} 格）`, fresh.shop))))),
+        shops.filter((s) => s.sells.length < SHOP_SLOTS).map((s) => option(s.id, `${s.name}（剩 ${SHOP_SLOTS - s.sells.length} 格）`, fresh.shop)))),
+      fresh && !ws.shops.length && h("p", { class: "note wide" }, "还没有自定义商店。可以选有空位的原版商店，或者到“商店”页新增一个。")),
     fresh && recipePart(),
     h("section", null, h("h3", null, "属性"), h("div", { class: "grid" }, STATS.map((s) =>
       number(s.name, b.stats[s.key], (x) => { if (x) b.stats[s.key] = x; else delete b.stats[s.key]; touch(); }, { unit: s.unit, changed: orig && orig.build.stats[s.key] !== b.stats[s.key] })))),
@@ -345,6 +348,56 @@ function pickIcon(done) {
   dlg.showModal();
 }
 
+// Minimap with this shop's positions. Clicking places or moves the selected one; markers can be dragged.
+function spotPicker(s) {
+  let sel = 0, dragging = false;
+  const box = h("div", { class: "minimap" }), rows = h("div", { class: "spots" }), hint = h("p", { class: "note" }), warnings = h("ul", { class: "warnings" });
+  const dot = (cls, spot, props, text) => { const [u, v] = toPicture(spot); return h("span", { class: "dot " + cls, style: `left:${u * 100}%;top:${v * 100}%`, ...props }, text); };
+  const others = () => [
+    ...shops.flatMap((o) => o.spots.map((p) => ({ name: o.name, p, cls: "old" }))),
+    ...ws.shops.filter((o) => o !== s).flatMap((o) => o.spots.map((p) => ({ name: o.name, p, cls: "other" }))),
+  ];
+
+  function drawMap() {
+    const near = others(), valid = s.spots.map((p, i) => ({ p, i })).filter(({ p }) => inBounds(p));
+    box.replaceChildren(...near.map((o) => dot(o.cls, o.p, { title: bare(o.name) })), ...valid.map(({ p, i }) => dot(i === sel ? "mine on" : "mine", p, { "data-spot": i }, String(i + 1))));
+    warnings.replaceChildren(...s.spots.flatMap((p, i) => {
+      if (!inBounds(p)) return [`位置 ${i + 1} 超出地图范围`];
+      const hit = [...near, ...s.spots.slice(0, i).map((q, k) => ({ name: `位置 ${k + 1}`, p: q }))].find((o) => Math.hypot(o.p[0] - p[0], o.p[1] - p[1]) < 128);
+      return [!ground.reachable(p) && `位置 ${i + 1} 附近英雄走不到（悬崖、树林或地图边缘）`, hit && `位置 ${i + 1} 和“${bare(hit.name)}”重叠`].filter(Boolean);
+    }).map((e) => h("li", null, e)));
+    hint.textContent = sel < s.spots.length ? `点击小地图移动位置 ${sel + 1}，也可以直接拖动标记。` : `点击小地图，放置位置 ${sel + 1}。`;
+  }
+  function drawRows() {
+    rows.replaceChildren(...s.spots.map((p, i) => h("div", { class: "spot" },
+      h("button", { "aria-pressed": String(i === sel), onclick: () => { sel = i; draw(); } }, `位置 ${i + 1}`),
+      ["X", "Y"].map((axis, k) => number(axis, p[k], (x) => { p[k] = x ?? 0; commit(); drawMap(); }, { step: 32 })),
+      h("button", { onclick: () => { s.spots.splice(i, 1); sel = Math.min(sel, Math.max(0, s.spots.length - 1)); commit(); draw(); } }, "删除"))),
+    h("button", { disabled: !s.spots.length || s.spots.length >= MAX_SPOTS || sel === s.spots.length, onclick: () => { sel = s.spots.length; draw(); } }, "再加一个位置"));
+  }
+  const draw = () => { drawMap(); drawRows(); };
+  const place = (e) => {
+    const r = box.getBoundingClientRect();
+    s.spots[sel] = fromPicture((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
+    draw();
+  };
+  box.addEventListener("pointerdown", (e) => {
+    if (e.button) return;
+    e.preventDefault();
+    box.setPointerCapture(e.pointerId);
+    dragging = true;
+    const spot = e.target.dataset.spot;
+    if (spot === undefined) return place(e);
+    sel = +spot;
+    draw();
+  });
+  box.addEventListener("pointermove", (e) => { if (dragging) place(e); });
+  for (const end of ["pointerup", "pointercancel"]) box.addEventListener(end, () => { if (dragging) { dragging = false; commit(); } });
+  draw();
+  return h("div", { class: "picker" }, box, h("div", null, hint, rows, warnings,
+    h("p", { class: "note legend" }, h("span", { class: "dot old" }), "原版商店", h("span", { class: "dot other" }), "其他自定义商店")));
+}
+
 function renderShops() {
   const slot = (s, id) => h(id ? "button" : "div", { class: "slot", onclick: id && (() => { view = { ...view, tab: "items", id }; query = ""; render(); $(".row[aria-current=true]")?.scrollIntoView({ block: "center" }); }) }, icon(s.icon), bare(s.name), h("small", null, String(s.price)));
   const blank = (n) => Array.from({ length: Math.max(0, n) }, () => h("div", { class: "slot" }));
@@ -353,19 +406,19 @@ function renderShops() {
   const order = (s) => { const [x, y] = s.pos.split(","); return +y * 4 + +x; };
 
   const custom = ws.shops.map((s) => {
-    const count = ws.newItems.filter((n) => n.shop === s.key).length;
-    const coords = [["近卫侧", 0], ["天灾侧", 1]].flatMap(([side, i]) => ["X", "Y"].map((axis, k) => number(`${side} ${axis}`, s.spots[i][k], (x) => { s.spots[i][k] = x ?? 0; commit(); }, { step: 32 })));
+    const count = stocked(s.key);
     return h("section", { class: "custom" },
-      h("div", { class: "bar" }, h("h2", null, s.name || "未命名"), h("button", { class: "danger", disabled: count > 0, title: count ? "先移走里面的装备" : undefined, onclick: () => { ws.shops.splice(ws.shops.indexOf(s), 1); commit(); render(); } }, "删除")),
+      h("div", { class: "bar" }, h("h2", null, s.name || "未命名"), h("button", { disabled: count >= SHOP_SLOTS, onclick: () => addItem(s.key) }, "新增装备"), h("button", { class: "danger", disabled: count > 0, title: count ? "先移走里面的装备" : undefined, onclick: () => { ws.shops.splice(ws.shops.indexOf(s), 1); commit(); render(); } }, "删除")),
       h("div", { class: "grid" },
         h("label", null, "名称", h("input", { value: s.name, onchange: (e) => { s.name = e.target.value; commit(); render(); } })),
         h("label", null, "模型", h("select", { onchange: (e) => { s.model = e.target.value; commit(); } }, models.map((m) => option(m.file, `${m.name} - ${m.file.split("\\").pop()}`, s.model)))),
-        number("缩放", s.scale, (x) => { s.scale = x ?? 0; commit(); }, { step: 0.05, min: 0.05 }), coords),
+        number("缩放", s.scale, (x) => { s.scale = x ?? 0; commit(); }, { step: 0.05, min: 0.05 })),
+      spotPicker(s),
       h("div", { class: "slots" }, added(s.key), blank(SHOP_SLOTS - count)));
   });
   $("#main").replaceChildren(
-    h("div", { class: "bar" }, h("h2", null, "自定义商店"), h("button", { onclick: () => { addShop(); render(); } }, "新增商店"), h("button", { onclick: addItem }, "新增装备")),
-    ...(custom.length ? custom : [h("p", { class: "dim" }, "还没有自定义商店。每个商店会在双方泉水附近各放一座，空商店不会写进地图。")]),
+    h("div", { class: "bar" }, h("h2", null, "自定义商店"), h("button", { onclick: addShop }, "新增商店")),
+    ...(custom.length ? custom : [h("p", { class: "dim" }, "还没有自定义商店。新增后在小地图上点击选位置，一个商店可以放在多处。没有装备的商店不会写进地图。")]),
     h("h2", null, "原版商店"),
     h("div", { class: "shopgrid" }, shops.map((s) => h("section", null, h("h3", null, s.name), h("span", { class: "dim" }, `${s.id}，${s.model.split("\\").pop()}，缩放 ${s.scale}`),
       h("div", { class: "slots" }, [...s.sells].sort((a, b) => order(a) - order(b)).map((x) => {
@@ -432,6 +485,7 @@ try {
   iconMap = new Map(icons.map((i) => [iconKey(i.path), i]));
   base = await loadBase(new Uint8Array(map));
   t = base.view;
+  ground = await readGround(base.mpq);
   items = readItems(t);
   shops = readShops(t);
   units = readUnits(t);

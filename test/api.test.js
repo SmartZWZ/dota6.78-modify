@@ -71,6 +71,8 @@ test("API 校验：写错的请求返回 400 和原因", async () => {
   expect(await errors({ newItems: [{ key: "a", name: "x", price: 1 }, { key: "a", name: "y", price: 1 }] })).toContain("不重复");
   expect(await errors({ newItems: [{ name: "x", recipe: { parts: "I04K" } }] })).toContain("要是数组");
   expect(await errors({ shops: [{ model: "nope" }] })).toContain("没有这个模型");
+  for (const spots of [5, [5], [[1]], [["1", 2]]]) expect(await errors({ shops: [{ spots }] })).toContain("spots 要是坐标数组");
+  expect((await (await call("/api/check", { shops: [{ spots: [[0, 0]] }, {}] })).json()).workspace.shops.map((s) => s.spots.length)).toEqual([1, 2]);
   expect(await errors({ units: { n00L: 5 } })).toContain("要是对象");
   expect(await errors({ names: { list: 5 } })).toContain("要是文字");
   expect((await call("/api/export?part=99", {})).status).toBe(400);

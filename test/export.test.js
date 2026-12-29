@@ -4,6 +4,7 @@ import { Slk, decode } from "../public/core/tables.js";
 import { loadBase, readItems, readShops, readUnits, readPassive, exportMap, checkWorkspace, emptyWorkspace, emptyBuild } from "../public/core/model.js";
 import { recipeBook, partChoices, readRecipes } from "../public/core/recipes.js";
 import { NAME_FIELDS, checkName } from "../public/core/names.js";
+import { BOUNDS, readGround, toPicture, fromPicture } from "../public/core/ground.js";
 const J = "scripts\\war3map.j";
 let base, items, shops, icons;
 beforeAll(async () => {
@@ -138,6 +139,30 @@ test("新商店和现有商店空位都能卖新装备", async () => {
   const e5 = r.script.lastIndexOf("call E5()");
   expect(r.script.slice(e5 + 1, e5 + 3)).toEqual(["set G14[UG7+1]=1234", "set G14[UG7+2]=1234"]);
   expect(r.script.lastIndexOf(`set BU[JV]='${c.id}'`)).toBeLessThan(e5);
+});
+
+test("自定义商店：按选的位置逐个创建，没选位置、太多或出界被拒绝，空商店不写进地图", async () => {
+  const at = (n) => Array.from({ length: n }, (_, i) => [-7552 + i * 320, 7424]);
+  for (const n of [1, 3, 8]) {
+    const r = await run({ newItems: [fresh("甲", {})], shops: [{ ...shop, spots: at(n) }, { ...shop, key: "空", spots: [] }] });
+    const id = r.script.join("\n").match(/CreateUnit\(p,'(u8..)'/)[1];
+    expect(readShops(r.out.view).find((s) => s.id === id).spots).toEqual(at(n));
+    expect(r.script.filter((l) => /CreateUnit\(p,'u8/.test(l)).length).toBe(n);
+  }
+  const check = (spots) => checkWorkspace(base, { ...emptyWorkspace(), newItems: [fresh("甲", {})], shops: [{ ...shop, spots }] }, items, shops).join();
+  expect(check([])).toContain("还没有在小地图上选位置");
+  expect(check(at(9))).toContain("最多 8 个位置");
+  for (const p of [[7553, 0], [0, -7937], [NaN, 0]]) expect(check([p])).toContain("超出地图范围");
+  expect(checkWorkspace(base, { ...emptyWorkspace(), newItems: [fresh("甲", {}, { shop: "" })] }, items, shops).join()).toContain("没有选择出售商店");
+});
+
+test("小地图：点击换算成坐标且不出界，原版商店都走得到，封死的地方走不到", async () => {
+  for (const p of [[0, 0], [-7296, 4416], [7360, -4224]]) expect(fromPicture(...toPicture(p))).toEqual(p);
+  expect(fromPicture(0, 0)).toEqual([BOUNDS.left, BOUNDS.top]);
+  expect(fromPicture(1, 1)).toEqual([BOUNDS.right, BOUNDS.bottom]);
+  const { reachable } = await readGround(base.mpq);
+  for (const s of shops) for (const p of s.spots) if (!reachable(p)) throw Error(`${s.name} ${p}`);
+  expect(reachable([-8100, 8100])).toBe(false);
 });
 
 test("单位：每个可编辑单位的每一项都能改，读回一致，其他单位不变", async () => {

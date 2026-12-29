@@ -3,7 +3,8 @@ import { loadBase, readItems, readShops, readUnits, readModels, readPassive, pas
 import { recipeBook, partChoices, RECIPE_SLOTS } from "../public/core/recipes.js";
 import { NAME_FIELDS } from "../public/core/names.js";
 import { CHARGE_FIELDS } from "../public/core/charges.js";
-import { STATS, ORBS, PASSIVES, ACTIVES, UNIT_FIELDS, UPGRADE_FIELDS, ATTACK_TYPES, ARMOR_TYPES, MAX_ABILITIES, SHOP_SLOTS, SIZE_LIMIT } from "../public/core/catalog.js";
+import { STATS, ORBS, PASSIVES, ACTIVES, UNIT_FIELDS, UPGRADE_FIELDS, ATTACK_TYPES, ARMOR_TYPES, MAX_ABILITIES, SHOP_SLOTS, MAX_SPOTS, SIZE_LIMIT } from "../public/core/catalog.js";
+import { BOUNDS } from "../public/core/ground.js";
 import { asset } from "./assets.js";
 import { completeWorkspace } from "./workspace.js";
 
@@ -27,7 +28,7 @@ function catalog({ base, t, icons, items, shops, units, models }) {
   const ability = ([id, name]) => ({ id, name, params: passiveDef(t, id).params.map((p, i) => ({ name: p.name, unit: p.unit, default: readPassive(t, id).params[i] })) });
   const parts = new Set(partChoices(t, items).map((i) => i.id));
   return {
-    limits: { abilitySlots: MAX_ABILITIES, shopSlots: SHOP_SLOTS, recipeParts: RECIPE_SLOTS.length, mapBytes: SIZE_LIMIT },
+    limits: { abilitySlots: MAX_ABILITIES, shopSlots: SHOP_SLOTS, shopSpots: MAX_SPOTS, bounds: BOUNDS, recipeParts: RECIPE_SLOTS.length, mapBytes: SIZE_LIMIT },
     names: NAME_FIELDS.map((f) => ({ key: f.key, name: f.name, maxBytes: f.bytes, maxWidth: f.width, value: base.names[f.key] })),
     stats: STATS.map(({ key, name, unit }) => ({ key, name, unit })),
     orbs: ORBS.map(ability), passives: PASSIVES.map(ability), actives: ACTIVES.map(([id, , name, note]) => ({ id, name, note })),
