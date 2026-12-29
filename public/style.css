@@ -1,0 +1,86 @@
+:root {
+  color-scheme: dark;
+  --bg: #14171a; --panel: #1c2125; --field: #12161a; --line: #323a41; --text: #dfe5e8; --dim: #93a0a8;
+  --accent: #d9a441; --bad: #ef7a6d; --good: #7cc48a;
+  font: 14px/1.5 "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; height: 100vh; display: flex; flex-direction: column; background: var(--bg); color: var(--text); }
+header { display: flex; align-items: center; gap: 10px; padding: 8px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+h1 { font-size: 15px; margin: 0 12px 0 0; white-space: nowrap; }
+h2 { font-size: 18px; margin: 0; }
+h3 { font-size: 14px; margin: 0 0 8px; }
+nav { display: flex; gap: 4px; }
+nav button { border-color: transparent; background: none; color: var(--dim); }
+nav button[aria-selected=true] { color: var(--text); background: var(--field); border-color: var(--line); }
+#status { flex: 1; text-align: right; color: var(--dim); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button, .btn, input, select, textarea { font: inherit; color: inherit; background: var(--field); border: 1px solid var(--line); border-radius: 4px; padding: 5px 10px; }
+button, .btn { cursor: pointer; text-decoration: none; white-space: nowrap; background: #272e34; }
+button:hover:not(:disabled), .btn:hover { border-color: var(--dim); }
+button:disabled { opacity: .45; cursor: default; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.primary { background: var(--accent); border-color: var(--accent); color: #1c1503; font-weight: 600; }
+.danger { color: var(--bad); }
+.menu { position: relative; }
+.menu summary { list-style: none; }
+.menu div { position: absolute; right: 0; top: calc(100% + 4px); z-index: 5; display: grid; gap: 4px; padding: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; }
+main { flex: 1; min-height: 0; display: grid; grid-template-columns: 300px minmax(0, 1fr); }
+.empty { padding: 32px; color: var(--dim); }
+aside { border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+.tools { display: grid; gap: 8px; padding: 12px; border-bottom: 1px solid var(--line); }
+.list { overflow: auto; flex: 1; padding: 4px 0; }
+.list h3 { margin: 10px 12px 4px; color: var(--dim); font-weight: 400; font-size: 13px; }
+.row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 4px 12px; border: 0; border-radius: 0; background: none; text-align: left; }
+.row:hover { background: var(--panel); }
+.row[aria-current=true] { background: #2b333a; }
+.row span:not(.icon) { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row small { color: var(--dim); }
+.row.edited span:not(.icon) { color: var(--accent); }
+.icon { display: inline-block; width: 32px; height: 32px; background: #000; flex: none; }
+.editor { overflow: auto; padding: 20px 24px 48px; display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 28px; align-items: start; }
+.editor > div { display: grid; gap: 22px; }
+.title { display: flex; align-items: center; gap: 14px; }
+.title button.pick { padding: 0; line-height: 0; }
+.title .icon { width: 56px; height: 56px; }
+.title div { flex: 1; min-width: 0; }
+.dim { color: var(--dim); }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.wide { grid-column: 1 / -1; }
+label { display: grid; gap: 3px; color: var(--dim); font-size: 13px; }
+label > * { color: var(--text); font-size: 14px; }
+input, select, textarea { width: 100%; }
+textarea { min-height: 150px; resize: vertical; font: 13px/1.5 Consolas, "Microsoft YaHei", monospace; }
+.unit { display: flex; align-items: center; gap: 6px; }
+.changed input, .changed select { border-color: var(--accent); }
+.part { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; padding: 10px 0; border-top: 1px solid var(--line); }
+.part label { width: 130px; }
+.part .name { flex: 1 1 180px; width: auto; }
+.part .wide { flex-basis: 100%; }
+.preview { position: sticky; top: 0; }
+.tooltip { background: #05070acc; border: 1px solid #6d5a2d; padding: 12px; border-radius: 3px; font-size: 13px; overflow-wrap: anywhere; }
+.tooltip .gold { color: #ffcc00; margin: 4px 0 10px; }
+.errors { color: var(--bad); margin: 0; padding-left: 18px; }
+.warnings { color: var(--accent); margin: 0; padding-left: 18px; }
+.errors:empty, .warnings:empty { display: none; }
+output { padding: 5px 0; }
+.note { color: var(--dim); margin: 6px 0 0; font-size: 13px; }
+.shops { grid-template-columns: minmax(0, 1fr); overflow: auto; padding: 20px 24px 48px; align-content: start; gap: 28px; }
+.shopgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 24px 28px; }
+.slots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 8px; }
+.slot { display: grid; justify-items: center; gap: 2px; padding: 6px 2px; border: 1px solid var(--line); border-radius: 4px; background: var(--field); font-size: 12px; min-height: 84px; white-space: normal; text-align: center; line-height: 1.25; align-content: start; }
+.slot small { color: #ffcc00; }
+div.slot { border-style: dashed; }
+.custom { border: 1px solid var(--line); border-radius: 6px; padding: 16px; background: var(--panel); display: grid; gap: 14px; }
+.bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.bar h2 { flex: 1; }
+dialog { width: min(880px, 92vw); max-height: 86vh; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 16px; }
+dialog::backdrop { background: #000a; }
+.icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 6px; margin-top: 12px; height: 56vh; overflow: auto; align-content: start; }
+.icons button { padding: 3px; line-height: 0; }
+.icons .icon { width: 100%; height: auto; aspect-ratio: 1; }
+@media (max-width: 1050px) { .editor { grid-template-columns: minmax(0, 1fr); } .preview { position: static; } }
+@media (max-width: 720px) {
+  body { height: auto; } header { flex-wrap: wrap; } main { grid-template-columns: minmax(0, 1fr); }
+  aside { border-right: 0; } .list { max-height: 40vh; } .editor { padding: 16px; }
+}
+.custom .slots { max-width: 420px; }

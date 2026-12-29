@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DotA v6.78c 地图编辑器</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="favicon.png">
+</head>
+<body>
+<header>
+  <h1>DotA v6.78c AI 1.4e</h1>
+  <nav role="tablist">
+    <button data-tab="items" role="tab">装备</button>
+    <button data-tab="shops" role="tab">商店</button>
+    <button data-tab="units" role="tab">单位</button>
+    <button data-tab="map" role="tab">地图名</button>
+  </nav>
+  <span id="status" role="status"></span>
+  <a class="btn" href="base/base.w3x" download="DotA v6.78c AI 1.4e.w3x">下载原图</a>
+  <details class="menu">
+    <summary class="btn">工作区</summary>
+    <div>
+      <button id="save">存为文件</button>
+      <button id="load">从文件载入</button>
+      <button id="reset" class="danger">清空所有修改</button>
+    </div>
+  </details>
+  <button id="export" class="primary" disabled>导出地图</button>
+</header>
+<main id="main"><p class="empty">正在读取原图…</p></main>
+<dialog id="dialog"></dialog>
+<input id="file" type="file" accept=".json" hidden>
+<script type="module" src="app.js"></script>
+</body>
+</html>
