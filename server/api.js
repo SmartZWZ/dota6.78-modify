@@ -69,7 +69,9 @@ export async function handle(request, env = {}) {
   const book = recipeBook(data.t, data.items, ws), warnings = ws.newItems.flatMap((n) => book.check(n).warnings.map((w) => `${n.name}：${w}`));
   if (route === "POST /api/check") return json({ ok: true, warnings, workspace: ws });
 
-  const { bytes, sha256 } = await build(data, ws), parts = Math.ceil(bytes.length / PART_SIZE);
+  let map;
+  try { map = await build(data, ws); } catch (e) { return fail(500, ...e.message.split("\n")); }
+  const { bytes, sha256 } = map, parts = Math.ceil(bytes.length / PART_SIZE);
   if (bytes.length > SIZE_LIMIT) return fail(400, `地图 ${bytes.length} 字节，超过 ${SIZE_LIMIT} 字节上限`);
   if (!url.searchParams.has("part")) return json({ ok: true, warnings, size: bytes.length, sha256, parts, partSize: PART_SIZE });
   const part = Number(url.searchParams.get("part"));

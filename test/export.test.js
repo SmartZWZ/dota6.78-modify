@@ -5,6 +5,7 @@ import { loadBase, readItems, readShops, readUnits, readPassive, exportMap, chec
 import { recipeBook, partChoices, readRecipes } from "../public/core/recipes.js";
 import { NAME_FIELDS, checkName } from "../public/core/names.js";
 import { BOUNDS, readGround, toPicture, fromPicture } from "../public/core/ground.js";
+import { checkJass } from "../public/core/jass.js";
 const J = "scripts\\war3map.j";
 let base, items, shops, icons;
 beforeAll(async () => {
@@ -295,18 +296,77 @@ test("合成：做不成的配方被拒绝，抢配件的给出提示", () => {
   expect(checkWorkspace(base, { ...emptyWorkspace(), shops: [shop], newItems: [fresh("x", {}, recipe(0, "I04K"))] }, items, shops).join()).toContain("必须有卷轴");
 });
 
-// Block keywords must stay balanced inside every function, and custom functions must come before their first use.
-function lint(script) {
-  const stack = [], known = new Map();
-  script.forEach((l, i) => {
-    if (/^function /.test(l)) { known.set(l.split(" ")[1], i); expect(stack.length).toBe(0); }
-    for (const m of l.matchAll(/\bEd_\w+/g)) if (!known.has(m[0])) throw Error(`line ${i + 1}: ${m[0]} used before definition`);
-    if (/^if\b/.test(l)) stack.push("if"); else if (l === "loop") stack.push("loop");
-    else if (l === "endif") expect(stack.pop()).toBe("if"); else if (l === "endloop") expect(stack.pop()).toBe("loop");
-    if (/\bEd_/.test(l)) expect(l.split("(").length).toBe(l.split(")").length);
-  });
-  expect(new Set(script.filter((l) => l.startsWith("function "))).size).toBe(script.filter((l) => l.startsWith("function ")).length);
-}
+test("脚本检查：原版没有误报，各种会让地图打不开的错误都能抓到", async () => {
+  const r = await run({ newItems: [fresh("甲", { active: "A28Y", charge: undefined }), fresh("乙", { active: "A2TK", charge: [8, 1, 400, 30, 4, 25] })], shops: [shop] });
+  expect(checkJass(base.view.script)).toEqual([]);
+  expect(checkJass(r.script)).toEqual([]);
+  const broken = (from, to) => {
+    const i = r.script.findIndex((l) => l === from || (from instanceof RegExp && from.test(l))), s = [...r.script];
+    if (i < 0) throw Error("no line " + from);
+    s.splice(i, 1, ...[to].flat());
+    const e = checkJass(s);
+    if (!e.length) throw Error(`not caught: ${from} -> ${to}`);
+    return [e[0].line - 1 - i, e[0].message];
+  };
+  const last = r.script.findLastIndex((l) => l === "set EV[JV]='d'"), midas = [...r.script];
+  expect(last).toBeGreaterThan(r.script.indexOf("set UG7=JV"));
+  midas[last] = "set EV[JV]=d";
+  expect(checkJass(midas)).toEqual([{ line: last + 1, code: "set EV[JV]=d", message: "未定义的变量 d" }]);
+
+  const EV = "set EV[JV]='d'";
+  expect(broken(EV, "set EV[JV]=undefined")[1]).toBe("未定义的变量 undefined");
+  expect(broken(EV, "set EV[JV]=")[1]).toBe("表达式不完整");
+  expect(broken(EV, "set EV[JV]=1.5")[1]).toContain("要是 integer");
+  expect(broken(EV, "set EV[JV]=\"1\"")[1]).toContain("要是 integer");
+  expect(broken(EV, "set EV[JV]=1 2")[1]).toContain("多余的内容");
+  expect(broken(EV, "set EV[JV]=NaN")[1]).toBe("未定义的变量 NaN");
+  expect(broken(EV, "set EV=1")[1]).toContain("缺少下标");
+  expect(broken(EV, "set JV[1]=1")[1]).toContain("不是数组");
+  expect(broken(EV, "set EV[JV]='abc'")[1]).toContain("1 或 4 个字符");
+  expect(broken(EV, "set EV[JV]=GetItemTypeId()")[1]).toBe("这里不能是 )");
+  expect(broken(EV, "set EV[JV]=Ed_Missing(1)")[1]).toContain("没有这个函数");
+  expect(broken(/^set DV\[JV\]="/, 'set DV[JV]="a\\w.blp"')[1]).toContain("无法识别");
+  expect(broken(/^set DV\[JV\]="/, 'set DV[JV]="a')[0]).toBe(0);
+  expect(broken(/^call SetUnitColor\(CreateUnit\(p,'u8/, "call SetUnitColor(CreateUnit(p,'u800',1.0,270.),ConvertPlayerColor(12))")[1]).toBe(") 处缺少 ,");
+  const head = "function Ed_Charge takes integer id,integer k returns integer";
+  expect(broken(head, [])[1]).toBe("函数外面不能有这一行");
+  expect(broken(head, "function AV7 takes integer id,integer k returns integer")[1]).toBe("重复的名字 AV7");
+  expect(broken(/^function Ed_ChargeItem/, "function Ed_Other takes unit u returns item")[1]).toBe("没有这个函数，或在定义之前就使用：Ed_ChargeItem");
+  const at = r.script.indexOf(head), end = r.script.indexOf("endfunction", at);
+  const without = (i, ...put) => checkJass(r.script.toSpliced(i, 1, ...put))[0]?.message;
+  expect(without(end)).toBe("不认识的语句 function");
+  expect(without(end - 1)).toBe("函数 Ed_Charge 结尾没有返回值");
+  expect(without(r.script.indexOf("endif", at))).toContain("没有结束");
+  expect(without(r.script.indexOf("endloop", end))).toContain("没有结束");
+  expect(without(r.script.indexOf("local integer i=0", end), "call DoNothing()", "local integer i=0")).toBe("local 要放在函数最前面");
+  expect(without(r.script.length - 1, r.script.at(-1), "function main takes nothing returns nothing", "endfunction")).toBe("重复的名字 main");
+}, 60000);
+
+test("脚本检查：脚本有错时拒绝导出，不给出地图", async () => {
+  const bad = { ...base, raw: { ...base.raw, [J]: base.raw[J].replace("\nfunction config takes", "\nfunction konfig takes") } };
+  await expect(exportMap(bad, { ...emptyWorkspace(), items: { I04K: { price: 777 } } }, icons)).rejects.toThrow("缺少函数 config");
+});
+
+test("脚本检查：所有原版装备同时改价、换图标、换主动、加点数，再加满多级合成，导出的脚本都没有错误", async () => {
+  const { ACTIVES } = await import("../public/core/catalog.js");
+  const art = [...icons.values()], edits = {};
+  let k = 0;
+  for (const it of items) {
+    const b = structuredClone(it.build), p = (edits[it.id] = { price: k * 7, icon: art[(k * 37) % art.length].path, name: `"名\\字"${k}`, build: b });
+    if (!it.locked && !it.scroll) b.active = k % 5 ? ACTIVES[k % ACTIVES.length][0] : "";
+    if (!it.locked && !it.scroll && !base.view.slk.itemdata.get(it.id, "uses") && (b.active === "" || b.active === "A2TK")) b.charge = [k, 1, 2, 3, 4, 5]; else delete b.charge;
+    if (checkWorkspace(base, { ...emptyWorkspace(), items: { [it.id]: p } }, items, shops).length) { b.active = it.build.active; b.charge = it.build.charge; if (!b.charge) delete b.charge; }
+    if (checkWorkspace(base, { ...emptyWorkspace(), items: { [it.id]: p } }, items, shops).length) delete p.build;
+    k++;
+  }
+  expect(Object.values(edits).filter((p) => p.build).length).toBeGreaterThan(200);
+  const four = [0, 1, 2, 3].map((i) => ({ ...shop, key: "s" + i, name: "店" + i, spots: [[-7168.4, -7360.6], [0, 0]] }));
+  const newItems = Array.from({ length: 48 }, (_, i) => fresh("新" + i, { active: ACTIVES[i % ACTIVES.length][0] }, { shop: "s" + Math.floor(i / 12), icon: art[(i * 53) % art.length].path, ...(i > 1 && { price: 0, recipe: { parts: ["新" + (i - 2), "新" + (i - 1)].slice(i % 2), scroll: 100 } }) }));
+  for (const n of newItems.slice(12)) if (n.recipe) n.recipe.parts = ["新" + (newItems.indexOf(n) % 12)];
+  const r = await run({ items: edits, newItems, shops: four });
+  expect(checkJass(r.script)).toEqual([]);
+  expect(r.script.filter((l) => /^set BU\[JV\]='I8/.test(l)).length).toBe(48 + 46);
+}, 60000);
 
 test("血精石：原版属性、主动和点数都读得到，不改点数时脚本逻辑不动", async () => {
   const b = item("I0BK").build;
@@ -323,7 +383,6 @@ test("血精石：每件装备用自己的点数数值，其他写死的判断�
   const mine = [20, 3, 500, 40, 2, 10];
   const r = await run({ shops: [shop], items: { I0BK: edit("I0BK", (b) => { b.charge[0] = 12; }), I097: edit("I097", (b) => { b.charge = mine; }) },
     newItems: [fresh("甲", { active: "A2TK", charge: mine, stats: { dmg: 5 } }), fresh("乙", { charge: [0, 0, 0, 0, 0, 0] }), fresh("丙", {})] });
-  lint(r.script);
   const by = (n) => r.items.find((i) => i.name === n), slk = r.out.view.slk.itemdata;
   expect(by("甲").build).toMatchObject({ active: "A2TK", charge: mine, stats: { dmg: 5 } });
   expect(by("乙").build.charge).toEqual([0, 0, 0, 0, 0, 0]);
@@ -339,7 +398,6 @@ test("血精石：每件装备用自己的点数数值，其他写死的判断�
 
 test("血精石：去掉点数后不再登记，配别的主动或加到次数装备上被拒绝", async () => {
   const r = await run({ items: { I0BK: edit("I0BK", (b) => { delete b.charge; }) } });
-  lint(r.script);
   expect(r.items.find((i) => i.id === "I0BK").build.charge).toBeUndefined();
   const check = (ws) => checkWorkspace(base, { ...emptyWorkspace(), ...ws }, items, shops).join(), nums = [8, 1, 400, 30, 4, 25];
   expect(check({ newItems: [fresh("x", { active: "A02W", charge: nums })], shops: [shop] })).toContain("只能配");

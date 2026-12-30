@@ -2,6 +2,7 @@ import { openMpq } from "./mpq.js";
 import { Slk, Txt, decode, encode } from "./tables.js";
 import { recipeBook, RECIPE_SLOTS, RECIPE_RESULT } from "./recipes.js";
 import { inBounds } from "./ground.js";
+import { checkJass } from "./jass.js";
 import { MAP_FILES, readNames, checkNames, writeNames, writeListName } from "./names.js";
 import { CHARGE_ACTIVE, readCharges, checkCharge, writeCharges, heroStats, dropHeroStats } from "./charges.js";
 import {
@@ -590,6 +591,11 @@ export async function exportMap(base, ws, icons = new Map()) {
   for (const [n, s] of Object.entries(slk)) changed(path(n + ".slk"), s.toString(), base.view.slk[n].toString());
   for (const [n, s] of Object.entries(t.txt)) changed(path(n + ".txt"), s.toString(), base.raw[path(n + ".txt")]);
   changed(SCRIPT, script.join("\r\n"), base.raw[SCRIPT]);
+  if (files.has(SCRIPT)) {
+    const broken = checkJass(script);
+    if (broken.length) throw Error(["地图脚本有错误，游戏会打不开这张图，所以没有导出。这是编辑器的问题，不是你的设置有误；请用“工作区”存为文件，连同下面的内容一起反馈。",
+      ...broken.map((e) => `第 ${e.line} 行：${e.message}　${e.code}`)].join("\n"));
+  }
   for (const [p, s] of Object.entries(writeNames(base.text, ws.names))) changed(p, s, base.text[p]);
 
   let bytes = files.size ? await base.mpq.rebuild(files) : base.mpq.buf;
