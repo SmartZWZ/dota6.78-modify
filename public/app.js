@@ -2,6 +2,7 @@ import {
   loadBase, readItems, readShops, readModels, readPassive, passiveDef, abilityName, checkBuild, checkWorkspace, layout, describe,
   emptyBuild, emptyWorkspace, exportMap, readUnits, checkUnit, shopText, newShop, DEFAULT_ICON,
 } from "./core/model.js";
+import { reopenMap } from "./core/reopen.js";
 import { recipeBook, partChoices, RECIPE_SLOTS } from "./core/recipes.js";
 import { NAME_FIELDS, checkName, measure } from "./core/names.js";
 import { readGround, toPicture, fromPicture, inBounds } from "./core/ground.js";
@@ -40,11 +41,24 @@ function icon(path) {
 const option = (value, text, current) => { const o = h("option", { value }, text); o.selected = value === current; return o; };
 const status = (s) => { $("#status").textContent = s; };
 
+const iconList = () => new Map(icons.map((i) => [i.path.toLowerCase(), i]));
+// What a workspace changes, or "" when it changes nothing.
+function summary(w) {
+  const n = Object.keys(w.items).length, m = units.filter((u) => w.units[u.id] || w.upgrades[u.upgrade]).length;
+  const named = Object.keys(w.names).length > 0, shopCount = w.shops.length;
+  return n + m + w.newItems.length + shopCount || named ? `修改 ${named ? "地图名、" : ""}${n} 件装备、${m} 个单位，新增 ${w.newItems.length} 件装备${shopCount ? `、${shopCount} 个商店` : ""}` : "";
+}
 function commit() {
   try { localStorage.setItem(KEY, JSON.stringify(ws)); } catch { status("浏览器无法保存工作区，请用“存为文件”"); return; }
-  const n = Object.keys(ws.items).length, m = units.filter((u) => ws.units[u.id] || ws.upgrades[u.upgrade]).length;
-  const named = Object.keys(ws.names).length > 0, shopCount = ws.shops.length;
-  status(n + m + ws.newItems.length + shopCount || named ? `已修改 ${named ? "地图名、" : ""}${n} 件装备、${m} 个单位，新增 ${ws.newItems.length} 件装备${shopCount ? `、${shopCount} 个商店` : ""}` : "还没有修改");
+  const s = summary(ws);
+  status(s ? "已" + s : "还没有修改");
+}
+function replaceWorkspace(next) {
+  ws = { ...emptyWorkspace(), ...next };
+  view = { ...view, id: null };
+  query = "";
+  commit();
+  render();
 }
 
 // One record per item on screen: current values plus how to store them back.
@@ -439,13 +453,41 @@ function showErrors(title, lines) {
   dlg.showModal();
 }
 
+$("#open").onclick = () => $("#mapfile").click();
+$("#mapfile").onchange = async (e) => {
+  const f = e.target.files[0];
+  e.target.value = "";
+  if (!f) return;
+  $("#open").disabled = true;
+  status("正在读取地图…");
+  try {
+    const { ws: next, lost, problems } = await reopenMap(base, new Uint8Array(await f.arrayBuffer()), iconList());
+    commit();
+    const found = summary(next), current = summary(ws), dlg = $("#dialog");
+    const part = (text, lines, cls) => lines.length > 0 && [h("p", null, text), h("ul", { class: cls }, lines.map((x) => h("li", null, x)))];
+    dlg.replaceChildren(...[
+      h("div", { class: "bar" }, h("h2", null, "打开地图"), h("button", { onclick: () => dlg.close() }, "取消")),
+      h("p", null, f.name),
+      h("p", null, found ? `读到的内容：${found}。` : "这张图和原版一样，没有读到修改。"),
+      part("下面这些和编辑器现在会生成的内容不同，可能是旧版编辑器导出的，也可能是用别的工具改的。重新导出时不会保留：", lost, "warnings"),
+      part("这些要改好才能重新导出：", problems, "errors"),
+      current && h("p", null, `网页里现有的内容（${current}）会被替换。还要用的话，先取消，再到“工作区”里存为文件。`),
+      h("div", { class: "bar" }, h("button", { class: "primary", id: "confirm-open", onclick: () => { dlg.close(); replaceWorkspace(next); } }, current ? "打开并替换" : "打开")),
+    ].flat().filter(Boolean));
+    dlg.showModal();
+  } catch (err) {
+    console.warn(err);
+    commit();
+    showErrors("打开失败", [err.message]);
+  } finally { $("#open").disabled = false; }
+};
 $("#export").onclick = async (e) => {
   const problems = checkWorkspace(base, ws, items, shops);
   if (problems.length) return showErrors("先改好这些再导出", problems);
   e.target.disabled = true;
   status("正在生成地图…");
   try {
-    const { bytes } = await exportMap(base, ws, new Map(icons.map((i) => [i.path.toLowerCase(), i])));
+    const { bytes } = await exportMap(base, ws, iconList());
     if (bytes.length > SIZE_LIMIT) return showErrors("地图太大", [`${(bytes.length / 1048576).toFixed(2)} MB，超过 1.24e 联机的 8 MB 上限，请减少修改。`]);
     save(new Blob([bytes]), "DotA v6.78c AI 1.4e custom.w3x");
     status(`已导出，${(bytes.length / 1048576).toFixed(2)} MB`);
@@ -464,18 +506,12 @@ $("#file").onchange = async (e) => {
   try {
     const next = JSON.parse(await f.text());
     if (next.version !== 1 || !next.items || !Array.isArray(next.newItems) || !Array.isArray(next.shops)) throw Error("不是本编辑器的工作区文件");
-    ws = { ...emptyWorkspace(), ...next };
-    view.id = null;
-    commit();
-    render();
+    replaceWorkspace(next);
   } catch (err) { showErrors("载入失败", [err.message]); }
 };
 $("#reset").onclick = () => {
   if (!confirm("清空地图名、装备、商店和单位的所有修改？")) return;
-  ws = emptyWorkspace();
-  view.id = null;
-  commit();
-  render();
+  replaceWorkspace();
 };
 
 try {
@@ -492,7 +528,7 @@ try {
   models = readModels(t);
   ws = { ...emptyWorkspace(), ...JSON.parse(localStorage.getItem(KEY) ?? "null") };
   commit();
-  $("#export").disabled = false;
+  $("#export").disabled = $("#open").disabled = false;
   render();
 } catch (err) {
   console.error(err);

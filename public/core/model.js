@@ -345,8 +345,9 @@ export function checkWorkspace(base, ws, items, shops) {
   return out;
 }
 
+// Generates every file that differs from the original: path -> bytes.
 // icons: Map of lower-case path -> { dis } telling whether a DISBTN version exists.
-export async function exportMap(base, ws, icons = new Map()) {
+export function buildFiles(base, ws, icons = new Map()) {
   const items = readItems(base.view), shops = readShops(base.view);
   const errors = checkWorkspace(base, ws, items, shops);
   if (errors.length) throw Error(errors.join("\n"));
@@ -597,7 +598,11 @@ export async function exportMap(base, ws, icons = new Map()) {
       ...broken.map((e) => `第 ${e.line} 行：${e.message}　${e.code}`)].join("\n"));
   }
   for (const [p, s] of Object.entries(writeNames(base.text, ws.names))) changed(p, s, base.text[p]);
+  return files;
+}
 
+export async function exportMap(base, ws, icons) {
+  const files = buildFiles(base, ws, icons);
   let bytes = files.size ? await base.mpq.rebuild(files) : base.mpq.buf;
   if (ws.names.list !== undefined) bytes = writeListName(bytes, ws.names.list);
   const again = openMpq(bytes);

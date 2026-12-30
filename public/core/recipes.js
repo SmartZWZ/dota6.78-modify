@@ -12,6 +12,9 @@ const label = (id, name) => (groupOf.has(id) ? bare(name).replace(/\s*[ï¼ˆ(][^ï¼
 // Duplicate registrations carry FV; the engine resolves an item to its first registration.
 const itemVar = (it) => it.regs.find((r) => r.var && !r.FV)?.var;
 
+// Script variable -> the id that item has as a component.
+export const partByVar = (items) => new Map(items.filter(itemVar).map((i) => [itemVar(i), groupOf.get(i.id)?.[0] ?? i.id]));
+
 const cache = new WeakMap();
 export function readRecipes(t) {
   if (!cache.has(t)) {
